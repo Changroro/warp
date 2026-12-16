@@ -54,6 +54,22 @@ impl GlobalHotKeyHandler {
 /// to determine if a given thread is the main thread or not.
 static MAIN_THREAD_ID: OnceLock<thread::ThreadId> = OnceLock::new();
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn open_external(target: &std::ffi::OsStr) -> bool {
+    // The async launcher reaps its child on drop, unlike open 5.3.3's double fork.
+    for launcher in open::commands(target) {
+        match command::r#async::Command::new_with_session(launcher.get_program())
+            .args(launcher.get_args())
+            .spawn()
+        {
+            Ok(_) => return true,
+            Err(e) => log::debug!("Unable to start {:?}: {e}", launcher.get_program()),
+        }
+    }
+    log::warn!("No external opener could be started");
+    false
+}
+
 /// Open a URL using the platform's default handler.
 pub fn open_url_in_system(url: &str) -> bool {
     #[cfg(target_family = "wasm")]
@@ -127,13 +143,7 @@ pub fn open_url_in_system(url: &str) -> bool {
                 }
             }
         }
-        match open::that_detached(url) {
-            Ok(_) => true,
-            Err(e) => {
-                log::warn!("Unable to open url {e:?}");
-                false
-            }
-        }
+        open_external(url.as_ref())
     }
 
     #[cfg(windows)]
@@ -327,9 +337,7 @@ impl platform::Delegate for AppDelegate {
     fn open_file_path(&self, path: &Path) {
         cfg_if::cfg_if! {
             if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
-                let _ = command::blocking::Command::new("xdg-open")
-                    .arg(path)
-                    .spawn();
+                open_external(path.as_os_str());
             } else if #[cfg(target_family = "wasm")] {
                 if let Some(window) = web_sys::window()
                     && let Some(path) = path.to_str() {
