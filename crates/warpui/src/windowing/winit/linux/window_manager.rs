@@ -19,39 +19,31 @@ pub(crate) fn look_for_wayland_compositor() -> Option<String> {
     //     return Some(compositor_name);
     // }
 
-    // If the above method didn't work, fallback to a less precise method. Simply use `ps
-    // -u` and grep for a recognized set of names among the running processes. This may
-    // have false positives, like processes that name-clash with these compositors.
     let uid = nix::unistd::getuid();
     let euid = nix::unistd::geteuid();
-    if let Some(ps_output) = Command::new("ps")
-        .args(["-u", &format!("{euid}"), "-U", &format!("{uid}")])
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()
-        .and_then(|output| output.stdout)
-    {
-        let wm_match_cmd = Command::new("grep")
-            .args(
-                ["-m", "1", "-o", "-F", "-i"].iter().chain(
-                    WAYLAND_TILING_WM
-                        .iter()
-                        .flat_map(|wm_name| [&"-e", wm_name]),
-                ),
-            )
-            .stdin(Stdio::from(ps_output))
-            .output()
-            .ok()
-            .filter(|out| out.status.success());
-
-        if let Some(wm_name_raw) = wm_match_cmd
-            && let Ok(wm_name) = String::from_utf8(wm_name_raw.stdout)
-            && !wm_name.is_empty()
-        {
-            return Some(wm_name);
-        }
+    let output = Command::new("ps")
+        .args([
+            "-u",
+            &format!("{euid}"),
+            "-U",
+            &format!("{uid}"),
+            "-o",
+            "comm=",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
     }
-    None
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .find(|name| {
+            WAYLAND_TILING_WM
+                .iter()
+                .any(|wm| name.eq_ignore_ascii_case(wm))
+        })
+        .map(str::to_owned)
 }
 
 /// Returns the name of the Wayland compositor by looking at the Wayland
