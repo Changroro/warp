@@ -6,6 +6,9 @@ use std::collections::HashMap;
 use chrono::Utc;
 use settings::Setting as _;
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
@@ -19,7 +22,6 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::settings::SshSettings;
 use crate::ssh_manager::SshManagerAction;
@@ -30,8 +32,6 @@ use crate::ssh_manager::ui::{
     render_kbd,
 };
 use crate::ssh_manager::usage::{SshHostUsage, format_relative_time};
-use crate::themes::theme::Fill as ThemeFill;
-use crate::ui_components::icons::Icon;
 use crate::workspace::WorkspaceAction;
 
 pub const LAUNCHER_WIDTH: f32 = 680.;

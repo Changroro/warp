@@ -1,7 +1,7 @@
+use warp_terminal::model::ansi::{Handler as _, InitShellValue};
 use warpui::App;
 
 use super::*;
-use crate::terminal::model::ansi::{Handler as _, InitShellValue};
 use crate::terminal::model_events::ModelEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
