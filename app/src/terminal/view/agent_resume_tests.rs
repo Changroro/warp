@@ -32,6 +32,7 @@ fn stored(id: &str) -> PaneAgentSession {
         agent: CLIAgent::Claude,
         session_id: Uuid::parse_str(id).ok(),
         title: Some("Fix login".to_string()),
+        launch: LaunchCommand::default(),
     }
 }
 
@@ -164,4 +165,68 @@ fn resume_commands_and_titles_per_agent() {
         conversation_title(CLIAgent::Claude, "⠂ 앱 런칭 준비").as_deref(),
         Some("앱 런칭 준비")
     );
+}
+
+#[test]
+fn resuming_keeps_the_wrapper_and_permission_flags() {
+    let resume = |agent, command: &str| {
+        PaneAgentSession {
+            agent,
+            launch: LaunchCommand::parse(agent, command),
+            ..stored(ID)
+        }
+        .resume_command()
+        .unwrap()
+    };
+    for (agent, command, expected) in [
+        (CLIAgent::Codex, "codex", format!("codex resume {ID}")),
+        (
+            CLIAgent::Codex,
+            "codex-proxy resume 01a2bf10-6aa3-7872-adb7-f19e6a158600",
+            format!("codex-proxy resume {ID}"),
+        ),
+        (
+            CLIAgent::Claude,
+            "FOO=1 claude-proxy --dangerously-skip-permissions 'fix it'",
+            format!("claude-proxy --resume {ID} --dangerously-skip-permissions"),
+        ),
+        (
+            CLIAgent::Claude,
+            "claude 'what does --dangerously-skip-permissions do'",
+            format!("claude --resume {ID}"),
+        ),
+        (
+            CLIAgent::Claude,
+            "npx claude",
+            format!("claude --resume {ID}"),
+        ),
+        (
+            CLIAgent::Claude,
+            "claude;reboot",
+            format!("claude --resume {ID}"),
+        ),
+    ] {
+        assert_eq!(resume(agent, command), expected, "{command}");
+    }
+}
+
+#[test]
+fn sessions_saved_without_a_launch_command_still_load() {
+    let saved = format!(r#"{{"agent":"Claude","session_id":"{ID}","title":"Fix login"}}"#);
+    let session: PaneAgentSession = serde_json::from_str(&saved).unwrap();
+    assert_eq!(session, stored(ID));
+}
+
+#[test]
+fn resumed_conversation_is_known_from_the_command() {
+    let id = Uuid::parse_str(ID).ok();
+    for (agent, command, expected) in [
+        (CLIAgent::Codex, format!("codex-proxy resume {ID}"), id),
+        (CLIAgent::Claude, format!("claude --resume {ID} --yolo"), id),
+        (CLIAgent::Codex, "codex resume --last".to_string(), None),
+        (CLIAgent::Codex, format!("codex {ID}"), None),
+        (CLIAgent::Claude, "claude --resume".to_string(), None),
+    ] {
+        assert_eq!(resumed_session_id(agent, &command), expected, "{command}");
+    }
 }

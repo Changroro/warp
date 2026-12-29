@@ -32,6 +32,55 @@ pub struct PaneAgentSession {
     session_id: Option<Uuid>,
     #[serde(default)]
     title: Option<String>,
+    /// How the user started the agent, when it differs from the agent's plain command.
+    #[serde(default)]
+    launch: LaunchCommand,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct LaunchCommand {
+    /// A wrapper around the agent, such as `codex-proxy`.
+    program: Option<String>,
+    permission_flags: Vec<String>,
+}
+
+/// Flags that must be given again on resume, since the agents don't save them with a conversation.
+const PERMISSION_FLAGS: &[&str] = &[
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "--yolo",
+];
+
+impl LaunchCommand {
+    /// Reads the command that started `agent`. Only wrappers named after the agent count, because
+    /// other launchers may not pass the resume arguments on.
+    fn parse(agent: CLIAgent, command: &str) -> Self {
+        let mut words = command
+            .split_whitespace()
+            .skip_while(|word| word.contains('=') && !word.starts_with('-'));
+        let prefix = agent.command_prefix();
+        let program = words.next().filter(|program| {
+            *program != prefix
+                && program
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.starts_with(prefix))
+                && program
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./~".contains(c))
+        });
+        Self {
+            program: program.map(str::to_string),
+            permission_flags: words
+                // A quoted prompt may mention these flags without using them.
+                .take_while(|word| !word.contains(['"', '\'']))
+                .filter(|word| PERMISSION_FLAGS.contains(word))
+                .map(str::to_string)
+                .collect(),
+        }
+    }
 }
 
 pub type PaneAgentSessions = PaneStates<PaneAgentSession>;
@@ -43,11 +92,14 @@ impl PaneState for PaneAgentSession {
 impl PaneAgentSession {
     /// Without a known conversation this opens the agent's own list of recent ones.
     fn resume_command(&self) -> Option<String> {
-        let command = resume_subcommand(self.agent)?;
-        Some(match self.session_id {
-            Some(id) => format!("{command} {id}"),
-            None => command.to_string(),
-        })
+        let program = self.launch.program.as_deref();
+        let mut command = vec![
+            program.unwrap_or(self.agent.command_prefix()).to_string(),
+            resume_argument(self.agent)?.to_string(),
+        ];
+        command.extend(self.session_id.map(|id| id.to_string()));
+        command.extend(self.launch.permission_flags.iter().cloned());
+        Some(command.join(" "))
     }
 
     fn description(&self) -> String {
@@ -59,10 +111,17 @@ impl PaneAgentSession {
     }
 }
 
-fn resume_subcommand(agent: CLIAgent) -> Option<&'static str> {
+fn resumed_session_id(agent: CLIAgent, command: &str) -> Option<Uuid> {
+    let argument = resume_argument(agent)?;
+    let mut words = command.split_whitespace();
+    words.find(|word| *word == argument)?;
+    Uuid::parse_str(words.next()?).ok()
+}
+
+fn resume_argument(agent: CLIAgent) -> Option<&'static str> {
     match agent {
-        CLIAgent::Claude => Some("claude --resume"),
-        CLIAgent::Codex => Some("codex resume"),
+        CLIAgent::Claude => Some("--resume"),
+        CLIAgent::Codex => Some("resume"),
         CLIAgent::Gemini
         | CLIAgent::Amp
         | CLIAgent::Droid
@@ -120,11 +179,20 @@ impl TerminalView {
         else {
             return;
         };
-        if resume_subcommand(agent).is_none() {
+        if resume_argument(agent).is_none() {
             return;
         }
+        let command = self
+            .model
+            .lock()
+            .block_list()
+            .active_block()
+            .command_to_string();
         // Any program can print the id, and it ends up in a command, so only a UUID is accepted.
-        let session_id = session_id.and_then(|id| Uuid::parse_str(id).ok());
+        // Codex reports the id of a resumed conversation only after the next prompt.
+        let session_id = session_id
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .or_else(|| resumed_session_id(agent, &command));
         self.dismiss_agent_resume(ctx);
         let title = match terminal_title.filter(|title| !title.trim().is_empty()) {
             Some(title) => conversation_title(agent, title),
@@ -139,6 +207,7 @@ impl TerminalView {
             agent,
             session_id,
             title,
+            launch: LaunchCommand::parse(agent, &command),
         };
         PaneAgentSessions::set(ctx.view_id(), Some(session), ctx);
     }
