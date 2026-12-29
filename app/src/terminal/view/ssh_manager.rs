@@ -16,7 +16,7 @@ use warpui::elements::{
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::text_layout::ClipConfig;
-use warpui::{AppContext, Element, SingletonEntity as _, ViewContext, ViewHandle};
+use warpui::{AppContext, Element, EntityId, SingletonEntity as _, ViewContext, ViewHandle};
 use warpui_extras::secure_storage::AppContextExt as _;
 use zeroize::Zeroizing;
 
@@ -172,6 +172,22 @@ impl TerminalView {
         }
     }
 
+    /// Whether the prompt is in the shell this pane was in when Warp last quit: the local one, or
+    /// for an SSH pane the reconnected remote one, once it is back in its directory.
+    pub(super) fn is_shell_from_last_run(&self, block_metadata: &BlockMetadata) -> bool {
+        let Some(session_id) = block_metadata.session_id() else {
+            return false;
+        };
+        self.ssh_profile
+            .connection
+            .as_ref()
+            .is_none_or(|connection| {
+                !connection.disconnected
+                    && connection.local_session_id != Some(session_id)
+                    && (connection.startup_directory_sent || connection.startup_directory.is_none())
+            })
+    }
+
     fn connection_from_last_run(&self) -> Option<&SshConnectionWatch> {
         self.ssh_profile
             .connection
@@ -266,6 +282,7 @@ impl TerminalView {
         if !is_watched && self.connection_from_last_run().is_some() {
             self.remove_ssh_reconnect_banner();
             self.ssh_profile.connection = None;
+            self.forget_agent_from_last_run(ctx);
         }
         self.ssh_profile.remembered = Some(RememberedSsh {
             local_session_id,
@@ -578,16 +595,22 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         self.remember_ssh_prompt(block_metadata, ctx);
+        self.show_agent_resume_banner(block_metadata, ctx);
         if block_metadata.session_id().is_some()
             && self.ssh_profile.reconnect_banner.is_none()
             && let Some(connection) = self.connection_from_last_run()
         {
-            let (target, directory) = (
-                connection.target.clone(),
+            let target = connection.target.clone();
+            let session = [
                 connection.startup_directory.clone(),
-            );
+                self.agent_from_last_run_description(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            let session = (!session.is_empty()).then(|| session.join(" · "));
             let when = "when Warp quit".to_string();
-            self.show_ssh_reconnect_banner(target, directory, false, when, ctx);
+            self.show_ssh_reconnect_banner(target, session, false, when, ctx);
         }
         let Some(connection) = self.ssh_profile.connection.as_mut() else {
             return;
@@ -737,6 +760,9 @@ impl TerminalView {
             SshReconnectBannerEvent::StopAutoReconnect => me.cancel_ssh_auto_reconnect(ctx),
             SshReconnectBannerEvent::Dismissed => {
                 me.remove_ssh_reconnect_banner();
+                if me.connection_from_last_run().is_some() {
+                    me.forget_agent_from_last_run(ctx);
+                }
                 me.ssh_profile.connection = None;
                 if me.ssh_profile.remembered.is_none() {
                     PaneSshSessions::set(ctx.view_id(), None, ctx);
@@ -760,7 +786,10 @@ impl TerminalView {
         let Some(banner) = self.ssh_profile.reconnect_banner.take() else {
             return;
         };
-        let view_id = banner.id();
+        self.remove_rich_content_view(banner.id());
+    }
+
+    pub(super) fn remove_rich_content_view(&mut self, view_id: EntityId) {
         self.model
             .lock()
             .block_list_mut()

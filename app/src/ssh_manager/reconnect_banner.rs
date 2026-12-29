@@ -7,7 +7,9 @@ use warpui::elements::{
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::platform::Cursor;
-use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
+use warpui::{
+    Action, AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
+};
 
 use crate::Appearance;
 use crate::ssh_manager::reconnect::{AUTO_RECONNECT_DELAY, MAX_AUTO_RECONNECT_ATTEMPTS};
@@ -79,11 +81,11 @@ impl Entity for SshReconnectBanner {
     type Event = SshReconnectBannerEvent;
 }
 
-fn render_button(
+pub fn render_button<A: Action + Clone>(
     label: String,
     primary: bool,
     mouse_state: MouseStateHandle,
-    action: SshReconnectBannerAction,
+    action: A,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();

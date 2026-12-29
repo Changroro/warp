@@ -1,4 +1,5 @@
 mod action;
+mod agent_resume;
 mod agent_view;
 pub mod ambient_agent;
 mod block_banner;
@@ -2844,6 +2845,7 @@ pub struct TerminalView {
 
     warpify_state: WarpifyState,
     ssh_profile: SshProfileSessionState,
+    agent_resume: agent_resume::AgentResumeState,
 
     /// The keystroke bound to canceling a command.
     ///
@@ -4499,6 +4501,7 @@ impl TerminalView {
             find_model,
             warpify_state: Default::default(),
             ssh_profile: Default::default(),
+            agent_resume: Default::default(),
             cancel_command_keystroke: keybinding_name_to_keystroke(CANCEL_COMMAND_KEYBINDING, ctx),
             is_file_drop_target: false,
             is_ssh_file_uploader: false,
@@ -12578,6 +12581,7 @@ impl TerminalView {
             }
             ModelEvent::Title(title) => {
                 self.terminal_title = title.to_owned();
+                self.remember_running_agent(Some(title), ctx);
                 if self.ignore_next_set_title_event {
                     self.ignore_next_set_title_event = false;
                 } else {
@@ -12777,6 +12781,7 @@ impl TerminalView {
                     // The auto-toggle flag is irrelevant here because the
                     // session is removed immediately afterwards.
                     self.close_cli_agent_rich_input(CLIAgentRichInputCloseReason::Other, ctx);
+                    self.forget_finished_agent(ctx);
                     CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions_model, ctx| {
                         sessions_model.remove_session(self.view_id, ctx);
                     });
@@ -14334,6 +14339,7 @@ impl TerminalView {
                     | CLIAgentSessionsModelEvent::Ended { .. }
             )
         {
+            self.remember_running_agent(None, ctx);
             self.update_pane_configuration(ctx);
             ctx.notify();
         }

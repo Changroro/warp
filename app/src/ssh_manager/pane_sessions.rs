@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use warpui::{AppContext, Entity, EntityId, SingletonEntity};
@@ -23,30 +24,50 @@ pub struct PaneSshSession {
     pub directory: Option<String>,
 }
 
-#[derive(Default)]
-pub struct PaneSshSessions {
+pub type PaneSshSessions = PaneStates<PaneSshSession>;
+
+impl PaneState for PaneSshSession {
+    const FILE_NAME: &'static str = "pane-ssh-sessions.json";
+}
+
+/// Something remembered about a terminal pane, saved in `FILE_NAME` next to the session database.
+pub trait PaneState: Clone + PartialEq + Serialize + DeserializeOwned + 'static {
+    const FILE_NAME: &'static str;
+}
+
+/// One kind of [`PaneState`] for every pane, keyed by the pane's persisted uuid.
+pub struct PaneStates<T> {
     // shortcut: entries for panes closed while connected are never pruned; they cost about a
     // hundred bytes each.
-    by_pane: HashMap<String, PaneSshSession>,
+    by_pane: HashMap<String, T>,
     path: Option<PathBuf>,
 }
 
-impl Entity for PaneSshSessions {
+impl<T> Default for PaneStates<T> {
+    fn default() -> Self {
+        Self {
+            by_pane: HashMap::new(),
+            path: None,
+        }
+    }
+}
+
+impl<T: PaneState> Entity for PaneStates<T> {
     type Event = ();
 }
 
-impl SingletonEntity for PaneSshSessions {}
+impl<T: PaneState> SingletonEntity for PaneStates<T> {}
 
-impl PaneSshSessions {
-    /// The SSH session the terminal is in, or was in when Warp last quit.
-    pub fn session(terminal_view_id: EntityId, app: &mut AppContext) -> Option<PaneSshSession> {
+impl<T: PaneState> PaneStates<T> {
+    /// What is remembered for the terminal, from this run or the last one.
+    pub fn session(terminal_view_id: EntityId, app: &mut AppContext) -> Option<T> {
         let pane = last_cli_agent::pane_key(terminal_view_id, app)?;
         Self::init_if_needed(app);
         Self::as_ref(app).by_pane.get(&pane).cloned()
     }
 
     /// Changes what is remembered for the terminal; `None` forgets it.
-    pub fn set(terminal_view_id: EntityId, session: Option<PaneSshSession>, app: &mut AppContext) {
+    pub fn set(terminal_view_id: EntityId, session: Option<T>, app: &mut AppContext) {
         let Some(pane) = last_cli_agent::pane_key(terminal_view_id, app) else {
             return;
         };
@@ -56,7 +77,7 @@ impl PaneSshSessions {
 
     fn init_if_needed(app: &mut AppContext) {
         if !app.has_singleton_model::<Self>() {
-            app.add_singleton_model(|_| Self::load(last_cli_agent::storage_path(FILE_NAME)));
+            app.add_singleton_model(|_| Self::load(last_cli_agent::storage_path(T::FILE_NAME)));
         }
     }
 
@@ -66,14 +87,14 @@ impl PaneSshSessions {
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| {
                 serde_json::from_slice(&bytes)
-                    .inspect_err(|err| log::warn!("Failed to read the SSH session panes: {err}"))
+                    .inspect_err(|err| log::warn!("Failed to read {}: {err}", T::FILE_NAME))
                     .ok()
             })
             .unwrap_or_default();
         Self { by_pane, path }
     }
 
-    fn set_for_pane(&mut self, pane: String, session: Option<PaneSshSession>) {
+    fn set_for_pane(&mut self, pane: String, session: Option<T>) {
         if self.by_pane.get(&pane) == session.as_ref() {
             return;
         }
@@ -82,7 +103,7 @@ impl PaneSshSessions {
             None => self.by_pane.remove(&pane),
         };
         if let Err(err) = self.save() {
-            log::warn!("Failed to save the SSH session of each pane: {err:#}");
+            log::warn!("Failed to save {}: {err:#}", T::FILE_NAME);
         }
     }
 
@@ -97,8 +118,6 @@ impl PaneSshSessions {
         std::fs::rename(&partial, path).with_context(|| format!("replacing {}", path.display()))
     }
 }
-
-const FILE_NAME: &str = "pane-ssh-sessions.json";
 
 #[cfg(test)]
 #[path = "pane_sessions_tests.rs"]
