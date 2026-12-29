@@ -90,13 +90,14 @@ directory needs SSH Warpification.
 
 `app/src/terminal/view/agent_resume.rs` keeps the conversation id and title of the Claude Code or
 Codex session running in each pane in `pane-agent-sessions.json`, next to `pane-ssh-sessions.json`.
-After a restart the tab shows the title and a banner runs `claude --resume <id>` or
-`codex resume <id>`, on the reconnected host for SSH panes. It reuses the wrapper the agent was
-started with (`codex-proxy`, `claude-proxy`) and its permission flags. The id comes from the agents'
-Warp plugins (`warp@claude-code-warp`, `warp@codex-warp`); without it the banner opens the agent's
-own list of recent conversations. Codex runs plugin hooks in its background server, away from the
-terminal, so the id only arrives with `features.daemon_auto_start = false` or `--no-daemon`. Exiting
-the agent or dismissing the banner forgets the conversation.
+After a restart the tab shows the title and a banner runs `claude --resume <id>` or `codex resume
+<id>`. For SSH panes one "Reconnect & Resume" button reconnects, returns to the directory and
+resumes there; if the directory is gone, only the banner appears. The command reuses the wrapper the
+agent was started with (`codex-proxy`, `claude-proxy`) and its permission flags. The id comes from
+the agents' Warp plugins (`warp@claude-code-warp`, `warp@codex-warp`); without it the banner opens
+the agent's own list of recent conversations. Codex runs plugin hooks in its background server, away
+from the terminal, so the id only arrives with `features.daemon_auto_start = false` or
+`--no-daemon`. Exiting the agent or dismissing the banner forgets the conversation.
 
 Hooks in `app/src/terminal/view.rs`: state field, `remember_running_agent` on `ModelEvent::Title` and
 in `handle_cli_agent_sessions_event`, `forget_finished_agent` before `remove_session`.

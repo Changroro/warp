@@ -145,7 +145,66 @@ fn a_remote_conversation_is_offered_only_on_the_reconnected_host() {
                 view.agent_resume.banner.is_none(),
                 "the shell isn't in the conversation's directory yet"
             );
+            view.handle_ssh_manager_block_started("cd -- /srv/app", "cd -- /srv/app", ctx);
             view.handle_ssh_manager_precmd(&prompt(remote), ctx);
+            assert!(view.agent_resume.banner.is_some());
+        });
+    })
+}
+
+fn reconnect_and_prompt_in(app: &mut App, directory: &str) -> ViewHandle<TerminalView> {
+    let terminal = initialize(app);
+    terminal.update(app, |view, ctx| {
+        let ssh = PaneSshSession {
+            profile_id: None,
+            target: "root@remote".to_string(),
+            directory: Some("/srv/app".to_string()),
+        };
+        PaneSshSessions::set(ctx.view_id(), Some(ssh), ctx);
+        PaneAgentSessions::set(ctx.view_id(), Some(stored(ID)), ctx);
+        view.restore_ssh_session(ctx);
+        view.restore_agent_session(ctx);
+        let (local, remote) = (1.into(), 2.into());
+
+        view.handle_ssh_manager_precmd(&prompt(local), ctx);
+        view.reconnect_ssh(true, ctx);
+        view.active_block_metadata = Some(prompt(local));
+        let ssh = "ssh root@remote";
+        view.handle_ssh_manager_block_started(ssh, ssh, ctx);
+        view.handle_ssh_manager_precmd(&prompt(remote), ctx);
+        assert!(view.agent_resume.from_last_run.is_some());
+
+        view.handle_ssh_manager_block_started("cd -- /srv/app", "cd -- /srv/app", ctx);
+        // The test shell never runs the pending commands, so they stay in the input.
+        view.input.update(ctx, |input, ctx| {
+            input.clear_buffer_and_reset_undo_stack(ctx)
+        });
+        let prompt = BlockMetadata::new(Some(remote), Some(directory.to_string()));
+        view.handle_ssh_manager_precmd(&prompt, ctx);
+    });
+    terminal
+}
+
+#[test]
+fn reconnecting_resumes_the_conversation_in_its_directory() {
+    App::test((), |mut app| async move {
+        let terminal = reconnect_and_prompt_in(&mut app, "/srv/app");
+        terminal.update(&mut app, |view, ctx| {
+            assert!(view.agent_resume.from_last_run.is_none());
+            assert!(view.agent_resume.banner.is_none());
+            assert_eq!(
+                view.input.as_ref(ctx).buffer_text(ctx),
+                format!("claude --resume {ID}")
+            );
+        });
+    })
+}
+
+#[test]
+fn reconnecting_only_offers_the_conversation_when_its_directory_is_gone() {
+    App::test((), |mut app| async move {
+        let terminal = reconnect_and_prompt_in(&mut app, "/root");
+        terminal.update(&mut app, |view, _| {
             assert!(view.agent_resume.banner.is_some());
         });
     })
