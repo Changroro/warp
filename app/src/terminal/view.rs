@@ -12876,6 +12876,8 @@ impl TerminalView {
                 let warpify_command = crate::ssh_manager::askpass::strip_env_prefix(
                     expanded_command.as_deref().unwrap_or(command.as_str()),
                 );
+                let is_ssh_profile_command_with_warpify_disabled =
+                    self.handle_ssh_manager_block_started(command, warpify_command, ctx);
 
                 // Check if the current running command spawns a subshell eligible for Warpification.
                 let shell_family = self.shell_family(ctx);
@@ -12884,8 +12886,6 @@ impl TerminalView {
                     .is_compatible_subshell_command(command, shell_family)
                     || warpify_settings
                         .is_compatible_subshell_command(warpify_command, shell_family);
-                let is_ssh_profile_command_with_warpify_disabled =
-                    self.handle_ssh_manager_block_started(command, warpify_command);
                 let command_is_denylisted = warpify_settings
                     .is_denylisted_subshell_command(command)
                     || warpify_settings.is_denylisted_subshell_command(warpify_command)

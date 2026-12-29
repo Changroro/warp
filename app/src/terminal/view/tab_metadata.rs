@@ -14,6 +14,9 @@ impl TerminalView {
     }
 
     pub fn display_working_directory(&self, ctx: &AppContext) -> Option<String> {
+        if let Some(location) = self.unreconnected_ssh_location() {
+            return Some(location);
+        }
         let raw = self
             .prompt_chip_value(&ContextChipKind::WorkingDirectory, ctx)
             .or_else(|| self.pwd())?;

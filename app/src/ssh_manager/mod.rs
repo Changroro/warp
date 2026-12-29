@@ -7,6 +7,7 @@ pub mod control_master;
 pub mod host_editor;
 pub mod launcher;
 pub mod open_connections;
+pub mod pane_sessions;
 pub mod panel;
 pub mod profile;
 pub mod reconnect;

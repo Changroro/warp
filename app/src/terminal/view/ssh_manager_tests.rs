@@ -321,3 +321,104 @@ fn warpified_connections_go_through_the_ssh_wrapper() {
     assert_eq!(command, "ssh -p 2222 -- root@host");
     assert_eq!(control_path, None);
 }
+
+/// Keeps remembered sessions in memory, so tests don't touch the real state directory.
+fn initialize_app_with_pane_ssh_sessions(app: &mut App) {
+    initialize_app_for_terminal_view(app);
+    app.update(crate::last_cli_agent::init);
+    app.add_singleton_model(|_| PaneSshSessions::default());
+}
+
+fn prompt(session_id: SessionId, directory: &str) -> BlockMetadata {
+    BlockMetadata::new(Some(session_id), Some(directory.to_string()))
+}
+
+#[test]
+fn typed_ssh_is_remembered_with_its_directory_until_the_user_leaves() {
+    App::test((), |mut app| async move {
+        initialize_app_with_pane_ssh_sessions(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let (local, remote, nested) = (1.into(), 2.into(), 3.into());
+
+        terminal.update(&mut app, |view, ctx| {
+            crate::last_cli_agent::register_pane(ctx.view_id(), &[1], ctx);
+            view.active_block_metadata = Some(prompt(local, "/home/me"));
+            start_block_with_command(view, "ssh -p 2222 root@remote", ctx);
+            view.handle_ssh_manager_precmd(&prompt(remote, "/root"), ctx);
+            view.handle_ssh_manager_precmd(&prompt(remote, "/srv/app"), ctx);
+
+            view.active_block_metadata = Some(prompt(remote, "/srv/app"));
+            start_block_with_command(view, "ssh other", ctx);
+            view.handle_ssh_manager_precmd(&prompt(nested, "/elsewhere"), ctx);
+            assert_eq!(
+                PaneSshSessions::session(ctx.view_id(), ctx),
+                Some(PaneSshSession {
+                    profile_id: None,
+                    target: "-p 2222 root@remote".to_string(),
+                    directory: Some("/srv/app".to_string()),
+                })
+            );
+
+            view.handle_ssh_manager_precmd(&prompt(local, "/home/me"), ctx);
+            assert_eq!(PaneSshSessions::session(ctx.view_id(), ctx), None);
+        });
+    })
+}
+
+#[test]
+fn commands_other_than_interactive_ssh_are_not_remembered() {
+    App::test((), |mut app| async move {
+        initialize_app_with_pane_ssh_sessions(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+
+        terminal.update(&mut app, |view, ctx| {
+            crate::last_cli_agent::register_pane(ctx.view_id(), &[1], ctx);
+            view.active_block_metadata = Some(prompt(1.into(), "/home/me"));
+            for command in ["ls", "ssh-add key", "git push"] {
+                start_block_with_command(view, command, ctx);
+                assert_eq!(PaneSshSessions::session(ctx.view_id(), ctx), None);
+            }
+        });
+    })
+}
+
+#[test]
+fn a_pane_that_was_on_ssh_says_where_after_a_restart_and_can_reopen_it() {
+    App::test((), |mut app| async move {
+        initialize_app_with_pane_ssh_sessions(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let local = 1.into();
+
+        terminal.update(&mut app, |view, ctx| {
+            crate::last_cli_agent::register_pane(ctx.view_id(), &[1], ctx);
+            let session = PaneSshSession {
+                profile_id: None,
+                target: "root@remote".to_string(),
+                directory: Some("/srv/app".to_string()),
+            };
+            PaneSshSessions::set(ctx.view_id(), Some(session.clone()), ctx);
+
+            view.restore_ssh_session(ctx);
+            assert_eq!(
+                view.display_working_directory(ctx).as_deref(),
+                Some("root@remote:/srv/app")
+            );
+            view.handle_ssh_manager_precmd(&prompt(local, "/home/me"), ctx);
+            assert!(view.ssh_profile.reconnect_banner.is_some());
+
+            view.active_block_metadata = Some(prompt(local, "/home/me"));
+            start_block_with_command(view, "ls", ctx);
+            view.handle_ssh_manager_precmd(&prompt(local, "/home/me"), ctx);
+            assert_eq!(
+                PaneSshSessions::session(ctx.view_id(), ctx),
+                Some(session.clone()),
+                "running something else first must not lose the session"
+            );
+
+            start_block_with_command(view, "ssh root@remote", ctx);
+            assert!(view.ssh_profile.reconnect_banner.is_none());
+            assert_eq!(view.unreconnected_ssh_location(), None);
+            assert_eq!(PaneSshSessions::session(ctx.view_id(), ctx), Some(session));
+        });
+    })
+}

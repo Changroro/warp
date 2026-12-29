@@ -383,7 +383,7 @@ fn archived_node(
             let view = view.as_ref().map(|view| view.as_ref(app));
             let ssh_profile = view.and_then(|view| view.connected_ssh_profile_id());
             let cwd = match ssh_profile {
-                Some(_) => view.and_then(|view| view.pwd()),
+                Some(_) => view.and_then(|view| view.ssh_directory()),
                 None => terminal.cwd.clone(),
             };
             let agent = view.and_then(|view| {

@@ -66,7 +66,8 @@ Hooks in upstream files (`rg -n 'ssh_manager|ssh_profile|SshManager|SshProfiles'
 | `app/src/workspace/view.rs` | state field, constructor, toolbar button/panel arms, action arm, modal, SSH section in `unified_new_session_menu_items` |
 | `app/src/workspace/header_toolbar_item.rs` | `HeaderToolbarItemKind::SshProfiles` |
 | `app/src/terminal/view.rs` | state field, `handle_ssh_manager_block_started` on `AfterBlockStarted`, `handle_ssh_manager_precmd` on `BlockMetadataReceived`, `paste_image_over_ssh` in `paste`, `wrap_with_ssh_session_bar` in `render`, `askpass::strip_env_prefix` on both `warpify_command`s so ssh behind the password helper's env prefix is still detected |
-| `app/src/pane_group/pane/terminal_pane.rs` | `set_ssh_manager_attached` on attach and detach, so closed tabs kept for undo don't count as open |
+| `app/src/pane_group/pane/terminal_pane.rs` | `set_ssh_manager_attached` on attach and detach, so closed tabs kept for undo don't count as open; `restore_ssh_session` in `TerminalPane::new` |
+| `app/src/terminal/view/tab_metadata.rs` | `unreconnected_ssh_location` in `display_working_directory` |
 | `app/src/terminal/model/session.rs` | `Session::ssh_wrapper_socket_path` accessor for image uploads over the SSH wrapper's ControlMaster |
 | `app/src/bin/oss.rs` | enables `FeatureFlag::SshRemoteServer` (remote file browsing) without `release_bundle`; exits early as ssh's `SSH_ASKPASS` helper |
 | `app/src/terminal/model/terminal_model.rs` | `ignore_bootstrapping_messages_until_command_finished` and its checks in the bootstrap hooks |
@@ -75,6 +76,15 @@ Hooks in upstream files (`rg -n 'ssh_manager|ssh_profile|SshManager|SshProfiles'
 | `app/src/editor/view/mod.rs` | `set_is_password` / `is_password` |
 | `crates/warpui_extras/src/secure_storage/mod.rs` | `platform()` opens secure storage without an app, for the password helper |
 | `Cargo.toml`, `app/Cargo.toml` | `zeroize` dependency |
+
+### SSH tabs across restarts
+
+`app/src/ssh_manager/pane_sessions.rs` keeps the host and last remote directory of each pane running
+an interactive `ssh`, whether opened from the SSH manager or typed, in `pane-ssh-sessions.json` next
+to `warp.sqlite`. Panes are keyed by the same persisted uuid as `pane-cli-agents.json`. After a
+restart the tab shows `host:directory` and a banner that reconnects and returns to the directory; it
+never connects on its own. Leaving `ssh` or dismissing the banner forgets the session. Following the
+directory needs SSH Warpification.
 
 ## Session archive
 
