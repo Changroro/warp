@@ -38,6 +38,17 @@ pub fn register_pane(terminal_view_id: EntityId, pane_uuid: &[u8], app: &mut App
     });
 }
 
+/// The persisted uuid, in hex, of the pane that holds the terminal.
+pub fn pane_key(terminal_view_id: EntityId, app: &AppContext) -> Option<String> {
+    if !app.has_singleton_model::<LastCliAgents>() {
+        return None;
+    }
+    LastCliAgents::as_ref(app)
+        .pane_by_view
+        .get(&terminal_view_id)
+        .cloned()
+}
+
 /// Records `agent` as the last agent of the terminal's pane, as if it had run there.
 pub fn remember(terminal_view_id: EntityId, agent: CLIAgent, app: &mut AppContext) {
     if !app.has_singleton_model::<LastCliAgents>() {
@@ -69,7 +80,7 @@ impl LastCliAgents {
         ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, _| {
             me.handle_session_event(event);
         });
-        let path = storage_path();
+        let path = storage_path("pane-cli-agents.json");
         let by_pane = path
             .as_ref()
             .and_then(|path| std::fs::read(path).ok())
@@ -131,16 +142,15 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn storage_path() -> Option<PathBuf> {
+/// Where per-pane state named `file_name` lives, next to the session database.
+pub fn storage_path(file_name: &str) -> Option<PathBuf> {
     #[cfg(feature = "local_fs")]
     {
-        Some(
-            crate::persistence::database_file_path_for_current_scope()
-                .with_file_name("pane-cli-agents.json"),
-        )
+        Some(crate::persistence::database_file_path_for_current_scope().with_file_name(file_name))
     }
     #[cfg(not(feature = "local_fs"))]
     {
+        let _ = file_name;
         None
     }
 }

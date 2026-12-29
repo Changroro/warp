@@ -28,15 +28,18 @@ use crate::ssh_manager::control_master::{
     MAX_UPLOAD_BYTES, new_control_path, remote_image_path, upload, with_control_master,
 };
 use crate::ssh_manager::open_connections::SshOpenConnections;
+use crate::ssh_manager::pane_sessions::{PaneSshSession, PaneSshSessions};
 use crate::ssh_manager::profile::{SshHostProfile, shell_quote_arg, ssh_profile_password_key};
 use crate::ssh_manager::reconnect::{
-    AUTO_RECONNECT_DELAY, MAX_AUTO_RECONNECT_ATTEMPTS, STABLE_CONNECTION, disconnect_reason,
+    AUTO_RECONNECT_DELAY, DisconnectReason, MAX_AUTO_RECONNECT_ATTEMPTS, STABLE_CONNECTION,
+    disconnect_reason,
 };
 use crate::ssh_manager::reconnect_banner::{
     AutoReconnectCountdown, SshReconnectBanner, SshReconnectBannerEvent,
 };
 use crate::ssh_manager::ssh_command::{
     SSH_PROFILE_WARPIFY_DISABLED_COMMAND_TTL, normalize_ssh_command, same_ssh_command,
+    ssh_command_target,
 };
 use crate::ssh_manager::ui::{
     ansi_color, badge_label, host_color, render_badge, render_chip, render_dot,
@@ -53,6 +56,14 @@ pub(super) struct SshProfileSessionState {
     warpify_disabled_command: Option<String>,
     connection: Option<SshConnectionWatch>,
     reconnect_banner: Option<ViewHandle<SshReconnectBanner>>,
+    remembered: Option<RememberedSsh>,
+}
+
+/// The running `ssh` whose host and directory are kept in [`PaneSshSessions`].
+struct RememberedSsh {
+    local_session_id: SessionId,
+    /// The first remote shell. Shells nested inside it don't move the remembered directory.
+    remote_session_id: Option<SessionId>,
 }
 
 /// The SSH command this terminal ran from the SSH manager, kept so it can be rerun after the
@@ -73,6 +84,8 @@ struct SshConnectionWatch {
     /// Whether to read the host's WarpOss tabs once the remote shell is ready.
     read_remote_sessions_when_ready: bool,
     disconnected: bool,
+    /// The connection was up when Warp last quit and hasn't been reopened.
+    from_last_run: bool,
     /// Automatic reconnects since the connection was last stable.
     attempt: u32,
     /// Bumped to cancel a pending automatic reconnect.
@@ -98,6 +111,7 @@ impl SshConnectionWatch {
             startup_directory_sent: false,
             read_remote_sessions_when_ready: false,
             disconnected: false,
+            from_last_run: false,
             attempt: 0,
             reconnect_generation: 0,
         }
@@ -140,13 +154,156 @@ fn last_chars(value: &str, max_chars: usize) -> String {
 }
 
 impl TerminalView {
-    /// The saved SSH profile this terminal is connected to through the SSH manager.
+    /// The saved SSH profile this terminal is connected to through the SSH manager, or was when
+    /// Warp last quit.
     pub fn connected_ssh_profile_id(&self) -> Option<Uuid> {
         self.ssh_profile
             .connection
             .as_ref()
-            .filter(|connection| !connection.disconnected)
+            .filter(|connection| !connection.disconnected || connection.from_last_run)
             .and_then(|connection| connection.profile_id)
+    }
+
+    /// The remote directory of the connection from [`Self::connected_ssh_profile_id`].
+    pub fn ssh_directory(&self) -> Option<String> {
+        match self.connection_from_last_run() {
+            Some(connection) => connection.startup_directory.clone(),
+            None => self.pwd(),
+        }
+    }
+
+    fn connection_from_last_run(&self) -> Option<&SshConnectionWatch> {
+        self.ssh_profile
+            .connection
+            .as_ref()
+            .filter(|connection| connection.from_last_run)
+    }
+
+    /// `host:directory` of an SSH session from the last run that hasn't been reopened yet.
+    pub(super) fn unreconnected_ssh_location(&self) -> Option<String> {
+        let connection = self.connection_from_last_run()?;
+        Some(match &connection.startup_directory {
+            Some(directory) => format!("{}:{directory}", connection.target),
+            None => connection.target.clone(),
+        })
+    }
+
+    /// Brings back what this pane's SSH session was when Warp last quit, without connecting.
+    pub fn restore_ssh_session(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.ssh_profile.connection.is_some() || self.ssh_profile.remembered.is_some() {
+            return;
+        }
+        let Some(session) = PaneSshSessions::session(ctx.view_id(), ctx) else {
+            return;
+        };
+        let mut connection = SshConnectionWatch::new(
+            format!("ssh {}", session.target),
+            session.profile_id,
+            session.target,
+            None,
+            session.directory,
+        );
+        connection.disconnected = true;
+        connection.from_last_run = true;
+        self.ssh_profile.connection = Some(connection);
+        ctx.notify();
+    }
+
+    /// Remembers the host when an interactive `ssh` starts from the local shell.
+    fn remember_ssh_start(
+        &mut self,
+        warpify_command: &str,
+        is_watched: bool,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let Some(local_session_id) = self.active_block_session_id() else {
+            return;
+        };
+        if self
+            .ssh_profile
+            .remembered
+            .as_ref()
+            .is_some_and(|ssh| ssh.local_session_id != local_session_id)
+        {
+            return;
+        }
+        let watched = self
+            .ssh_profile
+            .connection
+            .as_ref()
+            .filter(|_| is_watched)
+            .map(|connection| PaneSshSession {
+                profile_id: connection.profile_id,
+                target: connection.target.clone(),
+                directory: connection.startup_directory.clone(),
+            });
+        let Some(session) = watched.or_else(|| {
+            ssh_command_target(warpify_command)?;
+            let args = normalize_ssh_command(warpify_command).strip_prefix("ssh ")?;
+            Some(PaneSshSession {
+                profile_id: None,
+                target: args.trim().to_string(),
+                directory: None,
+            })
+        }) else {
+            return;
+        };
+        if !is_watched && self.connection_from_last_run().is_some() {
+            self.remove_ssh_reconnect_banner();
+            self.ssh_profile.connection = None;
+        }
+        self.ssh_profile.remembered = Some(RememberedSsh {
+            local_session_id,
+            remote_session_id: None,
+        });
+        PaneSshSessions::set(ctx.view_id(), Some(session), ctx);
+    }
+
+    /// Follows the remote shell's directory, and forgets the session once the user leaves it. A
+    /// session the network dropped is still remembered.
+    fn remember_ssh_prompt(&mut self, block_metadata: &BlockMetadata, ctx: &mut ViewContext<Self>) {
+        let (Some(ssh), Some(session_id)) = (
+            self.ssh_profile.remembered.as_mut(),
+            block_metadata.session_id(),
+        ) else {
+            return;
+        };
+        if session_id == ssh.local_session_id {
+            self.ssh_profile.remembered = None;
+            if !self
+                .recent_disconnect_reason()
+                .is_some_and(|reason| reason.is_network_failure)
+            {
+                PaneSshSessions::set(ctx.view_id(), None, ctx);
+            }
+            return;
+        }
+        if *ssh.remote_session_id.get_or_insert(session_id) != session_id {
+            return;
+        }
+        if let Some(directory) = block_metadata.current_working_directory()
+            && let Some(session) = PaneSshSessions::session(ctx.view_id(), ctx)
+        {
+            let session = PaneSshSession {
+                directory: Some(directory.to_string()),
+                ..session
+            };
+            PaneSshSessions::set(ctx.view_id(), Some(session), ctx);
+        }
+    }
+
+    fn recent_disconnect_reason(&self) -> Option<DisconnectReason> {
+        let model = self.model.lock();
+        let blocks = model.block_list().blocks();
+        let recent_output = blocks
+            .iter()
+            .rev()
+            .take(3)
+            .rev()
+            .map(|block| last_chars(&block.output_to_string(), DISCONNECT_SCAN_CHARS))
+            .collect::<Vec<_>>()
+            .join("\n");
+        disconnect_reason(&recent_output)
     }
 
     /// Handles a command starting. Returns whether `command` belongs to an SSH profile connection
@@ -156,17 +313,26 @@ impl TerminalView {
         &mut self,
         command: &str,
         warpify_command: &str,
+        ctx: &mut ViewContext<Self>,
     ) -> bool {
         let local_session_id = self.active_block_session_id();
+        let is_watched = self
+            .ssh_profile
+            .connection
+            .as_ref()
+            .is_some_and(|connection| {
+                [command, warpify_command].into_iter().any(|command| {
+                    normalize_ssh_command(command) == normalize_ssh_command(&connection.command)
+                })
+            });
         if let Some(connection) = self.ssh_profile.connection.as_mut()
-            && [command, warpify_command].into_iter().any(|command| {
-                normalize_ssh_command(command) == normalize_ssh_command(&connection.command)
-            })
+            && is_watched
         {
             connection.local_session_id = local_session_id;
             connection.started_at = Some(Instant::now());
             connection.startup_directory_sent = false;
             connection.disconnected = false;
+            connection.from_last_run = false;
             connection.reconnect_generation += 1;
             self.remove_ssh_reconnect_banner();
         } else if let Some(connection) = self.ssh_profile.connection.as_mut()
@@ -175,6 +341,7 @@ impl TerminalView {
             // The user moved on in the local shell, so don't rerun ssh under them.
             connection.reconnect_generation += 1;
         }
+        self.remember_ssh_start(warpify_command, is_watched, ctx);
 
         let suppress = !self.ssh_profile.warpification_enabled_at_arm
             && (self.ssh_profile_warpify_disabled_command_matches(command)
@@ -395,6 +562,18 @@ impl TerminalView {
         block_metadata: &BlockMetadata,
         ctx: &mut ViewContext<Self>,
     ) {
+        self.remember_ssh_prompt(block_metadata, ctx);
+        if block_metadata.session_id().is_some()
+            && self.ssh_profile.reconnect_banner.is_none()
+            && let Some(connection) = self.connection_from_last_run()
+        {
+            let (target, directory) = (
+                connection.target.clone(),
+                connection.startup_directory.clone(),
+            );
+            let when = "when Warp quit".to_string();
+            self.show_ssh_reconnect_banner(target, directory, false, when, ctx);
+        }
         let Some(connection) = self.ssh_profile.connection.as_mut() else {
             return;
         };
@@ -431,19 +610,7 @@ impl TerminalView {
             return;
         }
 
-        let recent_output = {
-            let model = self.model.lock();
-            let blocks = model.block_list().blocks();
-            blocks
-                .iter()
-                .rev()
-                .take(3)
-                .rev()
-                .map(|block| last_chars(&block.output_to_string(), DISCONNECT_SCAN_CHARS))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let reason = disconnect_reason(&recent_output);
+        let reason = self.recent_disconnect_reason();
         let is_network_failure = reason
             .as_ref()
             .is_some_and(|reason| reason.is_network_failure);
@@ -473,6 +640,7 @@ impl TerminalView {
             target,
             reason.map(|reason| reason.message),
             is_network_failure,
+            Local::now().format("%H:%M:%S").to_string(),
             ctx,
         );
         if auto_reconnect {
@@ -542,10 +710,10 @@ impl TerminalView {
         target: String,
         reason: Option<String>,
         is_network_failure: bool,
+        disconnected_at: String,
         ctx: &mut ViewContext<Self>,
     ) {
         self.remove_ssh_reconnect_banner();
-        let disconnected_at = Local::now().format("%H:%M:%S").to_string();
         let banner = ctx.add_typed_action_view(|_| {
             SshReconnectBanner::new(target, reason, is_network_failure, disconnected_at)
         });
@@ -555,6 +723,9 @@ impl TerminalView {
             SshReconnectBannerEvent::Dismissed => {
                 me.remove_ssh_reconnect_banner();
                 me.ssh_profile.connection = None;
+                if me.ssh_profile.remembered.is_none() {
+                    PaneSshSessions::set(ctx.view_id(), None, ctx);
+                }
                 ctx.notify();
             }
         });
@@ -599,6 +770,7 @@ impl TerminalView {
         let attempt = if manual { 0 } else { connection.attempt };
         let profile_id = connection.profile_id;
         let target = connection.target.clone();
+        let startup_directory = connection.startup_directory.clone();
         let profile = profile_id.and_then(|profile_id| {
             SshSettings::as_ref(ctx)
                 .saved_ssh_host_profiles
@@ -621,6 +793,7 @@ impl TerminalView {
         }
         if let Some(connection) = self.ssh_profile.connection.as_mut() {
             connection.attempt = attempt;
+            connection.startup_directory = startup_directory;
         }
     }
 
