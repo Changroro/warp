@@ -42,6 +42,7 @@ pub struct SshReconnectBanner {
     reason: Option<String>,
     is_network_failure: bool,
     disconnected_at: String,
+    resumes_agent: bool,
     countdown: Option<AutoReconnectCountdown>,
     reconnect_mouse_state: MouseStateHandle,
     stop_mouse_state: MouseStateHandle,
@@ -54,12 +55,14 @@ impl SshReconnectBanner {
         reason: Option<String>,
         is_network_failure: bool,
         disconnected_at: String,
+        resumes_agent: bool,
     ) -> Self {
         Self {
             target,
             reason,
             is_network_failure,
             disconnected_at,
+            resumes_agent,
             countdown: None,
             reconnect_mouse_state: Default::default(),
             stop_mouse_state: Default::default(),
@@ -212,7 +215,12 @@ impl View for SshReconnectBanner {
         }
 
         row = row.with_child(render_button(
-            "Reconnect".to_string(),
+            if self.resumes_agent {
+                "Reconnect & Resume"
+            } else {
+                "Reconnect"
+            }
+            .to_string(),
             true,
             self.reconnect_mouse_state.clone(),
             SshReconnectBannerAction::Reconnect,

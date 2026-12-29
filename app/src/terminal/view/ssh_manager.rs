@@ -81,6 +81,9 @@ struct SshConnectionWatch {
     /// Remote directory to `cd` into once the remote shell is ready, on every (re)connect.
     startup_directory: Option<String>,
     startup_directory_sent: bool,
+    startup_directory_entered: bool,
+    /// Whether to resume the agent conversation from the last run once in the startup directory.
+    resume_agent: bool,
     /// Whether to read the host's WarpOss tabs once the remote shell is ready.
     read_remote_sessions_when_ready: bool,
     disconnected: bool,
@@ -109,6 +112,8 @@ impl SshConnectionWatch {
             started_at: None,
             startup_directory,
             startup_directory_sent: false,
+            startup_directory_entered: false,
+            resume_agent: false,
             read_remote_sessions_when_ready: false,
             disconnected: false,
             from_last_run: false,
@@ -184,8 +189,33 @@ impl TerminalView {
             .is_none_or(|connection| {
                 !connection.disconnected
                     && connection.local_session_id != Some(session_id)
-                    && (connection.startup_directory_sent || connection.startup_directory.is_none())
+                    && (connection.startup_directory_entered
+                        || connection.startup_directory.is_none())
             })
+    }
+
+    /// Whether reconnecting can also resume the agent conversation from the last run. Only a
+    /// Warpified remote shell reports when it is ready for the command.
+    fn reconnect_resumes_agent(&self, ctx: &AppContext) -> bool {
+        self.has_agent_to_resume()
+            && *WarpifySettings::as_ref(ctx)
+                .enable_ssh_warpification
+                .value()
+    }
+
+    /// Whether the user asked for the conversation along with this connection and the prompt is
+    /// where it can run. True once per connection.
+    pub(super) fn take_resume_after_reconnect(&mut self, block_metadata: &BlockMetadata) -> bool {
+        let Some(connection) = self.ssh_profile.connection.as_mut() else {
+            return false;
+        };
+        std::mem::take(&mut connection.resume_agent)
+            && connection
+                .startup_directory
+                .as_deref()
+                .is_none_or(|directory| {
+                    block_metadata.current_working_directory() == Some(directory)
+                })
     }
 
     fn connection_from_last_run(&self) -> Option<&SshConnectionWatch> {
@@ -363,6 +393,7 @@ impl TerminalView {
             connection.local_session_id = local_session_id;
             connection.started_at = Some(Instant::now());
             connection.startup_directory_sent = false;
+            connection.startup_directory_entered = false;
             connection.disconnected = false;
             connection.from_last_run = false;
             connection.reconnect_generation += 1;
@@ -372,6 +403,8 @@ impl TerminalView {
         {
             // The user moved on in the local shell, so don't rerun ssh under them.
             connection.reconnect_generation += 1;
+        } else if let Some(connection) = self.ssh_profile.connection.as_mut() {
+            connection.startup_directory_entered = connection.startup_directory_sent;
         }
         self.remember_ssh_start(warpify_command, is_watched, ctx);
 
@@ -752,17 +785,22 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         self.remove_ssh_reconnect_banner();
+        let resumes_agent = self.reconnect_resumes_agent(ctx);
         let banner = ctx.add_typed_action_view(|_| {
-            SshReconnectBanner::new(target, reason, is_network_failure, disconnected_at)
+            SshReconnectBanner::new(
+                target,
+                reason,
+                is_network_failure,
+                disconnected_at,
+                resumes_agent,
+            )
         });
         ctx.subscribe_to_view(&banner, |me, _, event, ctx| match event {
             SshReconnectBannerEvent::Reconnect => me.reconnect_ssh(true, ctx),
             SshReconnectBannerEvent::StopAutoReconnect => me.cancel_ssh_auto_reconnect(ctx),
             SshReconnectBannerEvent::Dismissed => {
                 me.remove_ssh_reconnect_banner();
-                if me.connection_from_last_run().is_some() {
-                    me.forget_agent_from_last_run(ctx);
-                }
+                me.forget_agent_from_last_run(ctx);
                 me.ssh_profile.connection = None;
                 if me.ssh_profile.remembered.is_none() {
                     PaneSshSessions::set(ctx.view_id(), None, ctx);
@@ -799,7 +837,7 @@ impl TerminalView {
     }
 
     /// Reruns the watched connection. A manual reconnect starts the automatic retry count over.
-    fn reconnect_ssh(&mut self, manual: bool, ctx: &mut ViewContext<Self>) {
+    pub(super) fn reconnect_ssh(&mut self, manual: bool, ctx: &mut ViewContext<Self>) {
         // The ssh command would be appended to whatever the user is typing and run with it.
         if !self.input.as_ref(ctx).buffer_text(ctx).trim().is_empty() {
             self.cancel_ssh_auto_reconnect(ctx);
@@ -812,6 +850,11 @@ impl TerminalView {
             return;
         };
         let attempt = if manual { 0 } else { connection.attempt };
+        let resume_agent = if manual {
+            self.reconnect_resumes_agent(ctx)
+        } else {
+            connection.resume_agent
+        };
         let profile_id = connection.profile_id;
         let target = connection.target.clone();
         let startup_directory = connection.startup_directory.clone();
@@ -838,6 +881,7 @@ impl TerminalView {
         if let Some(connection) = self.ssh_profile.connection.as_mut() {
             connection.attempt = attempt;
             connection.startup_directory = startup_directory;
+            connection.resume_agent = resume_agent;
         }
     }
 

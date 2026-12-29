@@ -230,6 +230,13 @@ impl TerminalView {
         }
     }
 
+    pub(super) fn has_agent_to_resume(&self) -> bool {
+        self.agent_resume
+            .from_last_run
+            .as_ref()
+            .is_some_and(|session| session.resume_command().is_some())
+    }
+
     pub(super) fn agent_from_last_run_description(&self) -> Option<String> {
         Some(self.agent_resume.from_last_run.as_ref()?.description())
     }
@@ -254,6 +261,14 @@ impl TerminalView {
             return;
         };
         let description = session.description();
+        // The command would be appended to whatever the user is typing and run with it.
+        if self.take_resume_after_reconnect(block_metadata)
+            && self.input.as_ref(ctx).buffer_text(ctx).trim().is_empty()
+        {
+            self.dismiss_agent_resume(ctx);
+            self.execute_command_or_set_pending(&command, ctx);
+            return;
+        }
         let banner = ctx.add_typed_action_view(|_| AgentResumeBanner {
             description,
             command,
