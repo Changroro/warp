@@ -403,6 +403,7 @@ fn a_pane_that_was_on_ssh_says_where_after_a_restart_and_can_reopen_it() {
                 view.display_working_directory(ctx).as_deref(),
                 Some("root@remote:/srv/app")
             );
+            assert_eq!(view.terminal_title_from_shell(), "app · root@remote");
             view.handle_ssh_manager_precmd(&prompt(local, "/home/me"), ctx);
             assert!(view.ssh_profile.reconnect_banner.is_some());
 

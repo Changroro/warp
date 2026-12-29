@@ -188,6 +188,21 @@ impl TerminalView {
         })
     }
 
+    /// Like [`Self::unreconnected_ssh_location`], but short enough for a tab: the directory's name,
+    /// then the host.
+    pub(super) fn unreconnected_ssh_title(&self) -> Option<String> {
+        let connection = self.connection_from_last_run()?;
+        let directory = connection
+            .startup_directory
+            .as_deref()
+            .and_then(|directory| directory.trim_end_matches('/').rsplit('/').next())
+            .filter(|name| !name.is_empty());
+        Some(match directory {
+            Some(name) => format!("{name} · {}", connection.target),
+            None => connection.target.clone(),
+        })
+    }
+
     /// Brings back what this pane's SSH session was when Warp last quit, without connecting.
     pub fn restore_ssh_session(&mut self, ctx: &mut ViewContext<Self>) {
         if self.ssh_profile.connection.is_some() || self.ssh_profile.remembered.is_some() {
