@@ -28,7 +28,10 @@ impl TerminalView {
     }
 
     pub fn terminal_title_from_shell(&self) -> String {
-        if let Some(title) = self.unreconnected_ssh_title() {
+        if let Some(title) = self
+            .unreconnected_ssh_title()
+            .or_else(|| self.agent_from_last_run_title())
+        {
             return title;
         }
         let model = self.model.lock();

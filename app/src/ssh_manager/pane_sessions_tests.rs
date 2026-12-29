@@ -11,7 +11,7 @@ fn session(directory: &str) -> PaneSshSession {
 #[test]
 fn sessions_survive_a_restart_until_forgotten() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(FILE_NAME);
+    let path = dir.path().join(PaneSshSession::FILE_NAME);
 
     let mut before = PaneSshSessions::load(Some(path.clone()));
     before.set_for_pane("a".to_string(), Some(session("/srv/a")));
