@@ -6,9 +6,9 @@
 use std::sync::mpsc::SyncSender;
 
 use parking_lot::Mutex;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, SingletonEntity as _, WindowId};
 
-use crate::auth::AuthStateProvider;
 use crate::persistence::{self, ModelEvent};
 use crate::root_view::{NewWorkspaceSource, quake_mode_window_id};
 use crate::workspace::Workspace;
