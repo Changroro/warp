@@ -250,3 +250,7 @@ if FeatureFlag::YourNewFeature.is_enabled() {
 ### Exhaustive Matching
 
 When adding/editing match statements, avoid using the wildcard _ when at all possible. Exhaustive matching is helpful for ensuring that all variants are handled, especially when adding new variants to enums in the future.
+
+## 시안
+
+- 시안(이미지·영상·html·디자인 파일·프롬프트)은 항상 시안 보관소에 저장한다. 만든 즉시 탈락한 안까지 전부 넣고, 보여 줄 때는 보관소 링크를 준다. git 에는 넣지 않는다. 위치와 형식은 `~/Project/specs/general/design-archive.md`를 읽고 따른다.
