@@ -67,7 +67,7 @@ Hooks in upstream files (`rg -n 'ssh_manager|ssh_profile|SshManager|SshProfiles'
 | `app/src/workspace/header_toolbar_item.rs` | `HeaderToolbarItemKind::SshProfiles` |
 | `app/src/terminal/view.rs` | state field, `handle_ssh_manager_block_started` on `AfterBlockStarted`, `handle_ssh_manager_precmd` on `BlockMetadataReceived`, `paste_image_over_ssh` in `paste`, `wrap_with_ssh_session_bar` in `render`, `askpass::strip_env_prefix` on both `warpify_command`s so ssh behind the password helper's env prefix is still detected |
 | `app/src/pane_group/pane/terminal_pane.rs` | `set_ssh_manager_attached` on attach and detach, so closed tabs kept for undo don't count as open; `restore_ssh_session` in `TerminalPane::new` |
-| `app/src/terminal/view/tab_metadata.rs` | `unreconnected_ssh_location` in `display_working_directory` |
+| `app/src/terminal/view/tab_metadata.rs` | `unreconnected_ssh_location` in `display_working_directory`, `unreconnected_ssh_title` in `terminal_title_from_shell` |
 | `app/src/terminal/model/session.rs` | `Session::ssh_wrapper_socket_path` accessor for image uploads over the SSH wrapper's ControlMaster |
 | `app/src/bin/oss.rs` | enables `FeatureFlag::SshRemoteServer` (remote file browsing) without `release_bundle`; exits early as ssh's `SSH_ASKPASS` helper |
 | `app/src/terminal/model/terminal_model.rs` | `ignore_bootstrapping_messages_until_command_finished` and its checks in the bootstrap hooks |

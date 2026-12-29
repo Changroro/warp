@@ -28,6 +28,9 @@ impl TerminalView {
     }
 
     pub fn terminal_title_from_shell(&self) -> String {
+        if let Some(title) = self.unreconnected_ssh_title() {
+            return title;
+        }
         let model = self.model.lock();
         let fallback_title = model.shell_launch_state().display_name().to_owned();
         model
