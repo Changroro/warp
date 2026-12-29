@@ -1,15 +1,13 @@
 use std::sync::mpsc::SyncSender;
 
 use chrono::{NaiveDateTime, Utc};
+use persistence::model::ArchivedSession;
 use uuid::Uuid;
-use warp_errors::report_error;
-use warpui::{Entity, ModelContext, SingletonEntity};
-
 use warp_core::user_preferences::GetUserPreferences as _;
-use warpui::AppContext;
+use warp_errors::report_error;
+use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use crate::persistence::ModelEvent;
-use crate::persistence::model::ArchivedSession;
 use crate::terminal::cli_agent::CLIAgent;
 
 const ARCHIVE_SECTION_COLLAPSED_KEY: &str = "SessionArchiveSectionCollapsed";

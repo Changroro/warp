@@ -1,8 +1,8 @@
 use chrono::NaiveDate;
 use enum_iterator::all;
+use persistence::model::ArchivedSession;
 
 use super::{SessionArchiveModel, deserialize_cli_agent, serialize_cli_agent};
-use crate::persistence::model::ArchivedSession;
 use crate::terminal::cli_agent::CLIAgent;
 
 fn ordered_session(id: &str, order: i32) -> ArchivedSession {

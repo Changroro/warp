@@ -10,6 +10,7 @@ use languages::language_by_local_filename;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
+use persistence::model::ArchivedSession;
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warp_core::send_telemetry_from_app_ctx;
@@ -59,7 +60,6 @@ use crate::pane_group::pane::IPaneType;
 use crate::pane_group::{
     CodePane, NotebookPane, PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane,
 };
-use crate::persistence::model::ArchivedSession;
 use crate::safe_triangle::SafeTriangle;
 use crate::session_archive::{
     SessionArchiveModel, archive_section_collapsed, deserialize_cli_agent,
