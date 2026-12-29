@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use enum_iterator::all;
+use persistence::model::ArchivedSession;
 use uuid::Uuid;
 use warpui::App;
 
@@ -8,7 +9,6 @@ use super::{
     session_agent, session_layout,
 };
 use crate::launch_configs::launch_config::{PaneTemplateType, SplitDirection};
-use crate::persistence::model::ArchivedSession;
 use crate::terminal::cli_agent::CLIAgent;
 
 fn ordered_session(id: &str, order: i32) -> ArchivedSession {
