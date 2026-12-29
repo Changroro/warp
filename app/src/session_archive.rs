@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 
 use chrono::{NaiveDateTime, Utc};
+use persistence::model::ArchivedSession;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use warp_core::user_preferences::GetUserPreferences as _;
@@ -13,7 +14,6 @@ use crate::app_state::{self, BranchSnapshot, LeafContents, LeafSnapshot, PaneNod
 use crate::launch_configs::launch_config::{PaneMode, PaneTemplateType, SplitDirection};
 use crate::pane_group::PaneGroup;
 use crate::persistence::ModelEvent;
-use crate::persistence::model::ArchivedSession;
 use crate::terminal::cli_agent::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 

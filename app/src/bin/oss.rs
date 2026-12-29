@@ -29,8 +29,7 @@ fn main() -> Result<()> {
     // fork's per-workspace launcher can't use on Linux.
     #[cfg(not(windows))]
     {
-        state =
-            state.with_additional_features(&[warp_core::features::FeatureFlag::SshRemoteServer]);
+        state = state.with_additional_features(&[warp_features::FeatureFlag::SshRemoteServer]);
     }
     ChannelState::set(state);
 

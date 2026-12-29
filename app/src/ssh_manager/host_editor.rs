@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
@@ -19,14 +21,12 @@ use warpui::{
 use warpui_extras::secure_storage::AppContextExt as _;
 use zeroize::Zeroizing;
 
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::ssh_manager::panel::jump_host_points_at;
 use crate::ssh_manager::profile::{
     SshHostProfile, SshJumpHost, default_ssh_port, ssh_profile_password_key,
 };
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
 use crate::view_components::{Dropdown, DropdownItem};
 

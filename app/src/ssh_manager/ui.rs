@@ -1,15 +1,14 @@
 //! Rendering helpers shared by the SSH launcher, hosts panel, and session UI.
 
 use pathfinder_color::ColorU;
-use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill};
 use warpui::Element;
 use warpui::elements::{Border, ConstrainedBox, Container, CornerRadius, Empty, Radius, Text};
 use warpui::fonts::{Properties, Weight};
 
-use crate::appearance::Appearance;
 use crate::ssh_manager::profile::SshHostProfile;
-use crate::themes::theme::Fill as ThemeFill;
 use crate::ui_components::color_dot::TAB_COLOR_OPTIONS;
 
 pub const BADGE_SIZE: f32 = 22.;

@@ -1,5 +1,6 @@
-use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill};
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Expanded, Flex,
     Hoverable, MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable, Text,
@@ -11,8 +12,6 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 use crate::Appearance;
 use crate::ssh_manager::reconnect::{AUTO_RECONNECT_DELAY, MAX_AUTO_RECONNECT_ATTEMPTS};
 use crate::ssh_manager::ui::{ansi_color, render_dot};
-use crate::themes::theme::Fill as ThemeFill;
-use crate::ui_components::icons::Icon;
 
 #[derive(Clone, Debug)]
 pub enum SshReconnectBannerAction {

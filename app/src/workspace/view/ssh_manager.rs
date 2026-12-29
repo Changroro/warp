@@ -5,14 +5,15 @@ use std::sync::Arc;
 use chrono::Utc;
 use settings::Setting as _;
 use uuid::Uuid;
-use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill};
 use warpui::elements::{Align, ChildView, Container, MouseStateHandle, SavePosition};
 use warpui::fonts::Properties;
 use warpui::ui_components::components::UiComponentStyles;
 use warpui::{AppContext, Element, SingletonEntity as _, ViewContext, ViewHandle};
 
 use super::{DefaultSessionModeBehavior, NewSessionSource, Workspace};
-use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::pane_group::PanesLayout;
@@ -29,8 +30,6 @@ use crate::ssh_manager::{LAUNCHER_BINDING_NAME, SshManagerAction, TOGGLE_PANEL_B
 use crate::tab::SelectedTabColor;
 use crate::terminal::TerminalView;
 use crate::terminal::cli_agent::CLIAgent;
-use crate::themes::theme::Fill as ThemeFill;
-use crate::ui_components::icons;
 use crate::util::bindings::keybinding_name_to_display_string;
 use crate::view_components::DismissibleToast;
 use crate::workspace::WorkspaceAction;

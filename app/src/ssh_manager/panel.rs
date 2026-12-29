@@ -6,8 +6,10 @@ use chrono::Utc;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting as _;
 use uuid::Uuid;
-use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill};
 use warpui::elements::{
     Border, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Empty, Expanded, Fill as ElementFill, Flex, Hoverable,
@@ -23,7 +25,6 @@ use warpui::{
 };
 use warpui_extras::secure_storage::AppContextExt as _;
 
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::settings::SshSettings;
@@ -39,9 +40,7 @@ use crate::ssh_manager::profile::{
 use crate::ssh_manager::ui::{ansi_color, host_color, host_subtitle, render_chip, render_dot};
 use crate::ssh_manager::usage::{SshHostUsage, format_relative_time};
 use crate::ssh_manager::{SshManagerAction, TOGGLE_PANEL_BINDING_NAME, config_file};
-use crate::themes::theme::Fill as ThemeFill;
 use crate::ui_components::buttons::icon_button_with_color;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::keybinding_name_to_display_string;
 use crate::workspace::WorkspaceAction;
 

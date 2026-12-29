@@ -5,8 +5,10 @@ use chrono::Local;
 use instant::Instant;
 use settings::Setting as _;
 use uuid::Uuid;
-use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::SessionId;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill};
 use warpui::r#async::Timer;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -21,7 +23,6 @@ use zeroize::Zeroizing;
 use super::{
     BRACKETED_PASTE_PREFIX, BRACKETED_PASTE_SUFFIX, RichContentInsertionPosition, TerminalView,
 };
-use crate::appearance::Appearance;
 use crate::settings::SshSettings;
 use crate::ssh_manager::control_master::{
     MAX_UPLOAD_BYTES, new_control_path, remote_image_path, upload, with_control_master,
@@ -42,7 +43,6 @@ use crate::ssh_manager::ui::{
 };
 use crate::ssh_manager::{SshManagerAction, askpass};
 use crate::terminal::model::block::BlockMetadata;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::warpify::settings::WarpifySettings;
 use crate::workspace::WorkspaceAction;
 
@@ -721,9 +721,7 @@ impl TerminalView {
         let bar = warpui::elements::ConstrainedBox::new(
             Container::new(row.finish())
                 .with_background(internal_colors::fg_overlay_1(theme))
-                .with_border(
-                    Border::top(2.).with_border_fill(crate::themes::theme::Fill::Solid(line_color)),
-                )
+                .with_border(Border::top(2.).with_border_fill(ThemeFill::Solid(line_color)))
                 .with_horizontal_padding(14.)
                 .finish(),
         )
